@@ -660,8 +660,10 @@ function hideBanner(){ $('fallbackBar').style.display = 'none'; }
 
 /* ---------- data loading ---------- */
 const API_BASE = (window.__API_BASE__ || 'https://free-llm-tester.onrender.com').replace(/\/$/,'');
+let lastGeneratedAt = null;
 async function load(){
-  const paths = [`${API_BASE}/results.json`,`${API_BASE}/data/results.json`,'../results.json','../data/results.json','./data/results.json','./results.json','results.json'];
+  const paths = ['/results.json','/data/results.json','./results.json','./data/results.json','../results.json','../data/results.json',
+                 `${API_BASE}/results.json`,`${API_BASE}/data/results.json`];
   let loaded = null;
   for(const p of paths){
     try{
@@ -674,6 +676,7 @@ async function load(){
   }
   if(loaded){
     data = loaded;
+    lastGeneratedAt = data.generated_at || null;
     hideBanner();
     try{ localStorage.setItem('fmt-last-results', JSON.stringify(loaded)); }catch(_){}
   } else {
@@ -686,6 +689,21 @@ async function load(){
   countdown = intervalMax;
   updateMeta(); render(); buildShareLinks();
   if($('term') && !$('term').dataset.played){ $('term').dataset.played = '1'; termPlay(); }
+}
+
+async function pollResults(){
+  try{
+    const r = await fetch('/results.json',{cache:'no-store'});
+    if(!r.ok) return;
+    const j = await r.json();
+    if(!j || !Array.isArray(j.results) || !j.results.length) return;
+    if(j.generated_at && j.generated_at === lastGeneratedAt) return;
+    lastGeneratedAt = j.generated_at || null;
+    data = j;
+    intervalMax = data.interval || DEFAULT_INTERVAL;
+    countdown = intervalMax;
+    updateMeta(); render(); buildShareLinks();
+  }catch(_){}
 }
 
 function updateMeta(){
@@ -897,11 +915,12 @@ document.addEventListener('keydown', e=>{
 });
 
 /* ---------- tick ---------- */
+setInterval(pollResults, 5000);
 setInterval(()=>{
   countdown = Math.max(0, countdown-1);
   $('countdown').textContent = countdown;
   if(data) $('relTime').textContent = relTime(data.generated_at);
-  if(countdown===0){ countdown = intervalMax; load(); }
+  if(countdown===0){ countdown = intervalMax; pollResults(); }
 },1000);
 
 /* ---------- terminal replay ---------- */
